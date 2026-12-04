@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/swiftly-headquarters/minato/middleware"
-	"github.com/swiftly-headquarters/minato/server"
-	"github.com/swiftly-headquarters/minato/web"
+	"github.com/swiftlylabs/minato/middleware"
+	"github.com/swiftlylabs/minato/server"
+	"github.com/swiftlylabs/minato/web"
 
 	"github.com/swiftly-solution/swiftlys2.net/server/internal/apidocs"
 	"github.com/swiftly-solution/swiftlys2.net/server/internal/convars"

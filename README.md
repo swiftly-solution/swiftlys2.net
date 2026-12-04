@@ -2,7 +2,7 @@
 
 | Folder   | What |
 | -------- | ---- |
-| `server` | Go server on [minato](https://github.com/swiftly-headquarters/minato), set up from the [Kura](https://github.com/swiftly-headquarters/kura) `web` template. One binary serves REST, gRPC and gRPC-web on one port, the MCP server, `llms.txt`, and the built web app. |
+| `server` | Go server on [minato](https://github.com/swiftlylabs/minato), set up from the [Kura](https://github.com/swiftlylabs/kura) `web` template. One binary serves REST, gRPC and gRPC-web on one port, the MCP server, `llms.txt`, and the built web app. |
 | `web`    | React app built with Vite and React Router. It calls the server through the gRPC-web client in `web/src/lib/sdk`, generated from `server/api.proto`. |
 
 The server reads the game dumps from [Swiftly-Tracker/CS2-Dumps](https://github.com/Swiftly-Tracker/CS2-Dumps) and the docs from [swiftlys2.net-docs](https://github.com/swiftly-solution/swiftlys2.net-docs), and keeps them in memory, reloading when their latest commit changes.

@@ -9,7 +9,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/swiftly-headquarters/minato/web"
+	"github.com/swiftlylabs/minato/web"
 )
 
 const siteName = "SwiftlyS2"

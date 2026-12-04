@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/swiftly-headquarters/minato/server"
+	"github.com/swiftlylabs/minato/server"
 
 	"github.com/swiftly-solution/swiftlys2.net/server/internal/dumps"
 	"github.com/swiftly-solution/swiftlys2.net/server/internal/search"

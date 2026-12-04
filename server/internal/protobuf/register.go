@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/swiftly-headquarters/minato/server"
+	"github.com/swiftlylabs/minato/server"
 
 	"github.com/swiftly-solution/swiftlys2.net/server/internal/dumps"
 )
