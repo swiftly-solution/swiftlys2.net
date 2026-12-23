@@ -39,11 +39,23 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+/** Options of one call: any RequestInit, plus a deadline and callbacks for the response metadata. */
+export interface CallInit extends RequestInit {
+  /** Milliseconds the server may take; sent as grpc-timeout. */
+  timeout?: number;
+  /** Called with the response headers as soon as they arrive. */
+  onHeaders?: (headers: Headers) => void;
+  /** Called with the trailers when the call ends. */
+  onTrailers?: (trailers: Headers) => void;
+}
+
 /** A call that finished with a non-OK gRPC status. `code` is the numeric status (5 = NOT_FOUND). */
 export class GrpcError extends Error {
   constructor(
     readonly code: number,
     message: string,
+    /** Field problems the server attached (validation), from grpc-status-details-bin. */
+    readonly violations: { field: string; description: string }[] = [],
   ) {
     super(message || `gRPC status ${code}`);
     this.name = "GrpcError";
@@ -266,6 +278,58 @@ export function decode<T>(schema: MessageSchema, buf: Uint8Array): T {
 
 const HTTP_TO_GRPC: Record<number, number> = { 400: 13, 401: 16, 403: 7, 404: 12, 429: 14, 502: 14, 503: 14, 504: 14 };
 
+// google.rpc.Status, Any and BadRequest, only the fields used for validation problems.
+const FIELD_VIOLATION: MessageSchema = {
+  fields: [{ name: "field", no: 1, type: "string" }, { name: "description", no: 2, type: "string" }],
+};
+const BAD_REQUEST: MessageSchema = {
+  fields: [{ name: "fieldViolations", no: 1, type: "message", repeated: true, message: () => FIELD_VIOLATION }],
+};
+const ANY: MessageSchema = {
+  fields: [{ name: "typeUrl", no: 1, type: "string" }, { name: "value", no: 2, type: "bytes" }],
+};
+const STATUS: MessageSchema = {
+  fields: [
+    { name: "code", no: 1, type: "int32" },
+    { name: "message", no: 2, type: "string" },
+    { name: "details", no: 3, type: "message", repeated: true, message: () => ANY },
+  ],
+};
+
+/** Field problems from a base64 grpc-status-details-bin value; none when it is absent or unreadable. */
+function violationsOf(b64: string | null): { field: string; description: string }[] {
+  if (!b64) return [];
+  try {
+    const bytes = Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const status = decode<{ details: { typeUrl: string; value: Uint8Array }[] }>(STATUS, bytes);
+    return status.details
+      .filter((d) => d.typeUrl.endsWith("google.rpc.BadRequest"))
+      .flatMap((d) => decode<{ fieldViolations: { field: string; description: string }[] }>(BAD_REQUEST, d.value).fieldViolations);
+  } catch {
+    return [];
+  }
+}
+
+/** Decodes the %XX escapes of grpc-message. Invalid UTF-8 (a message cut mid-character) becomes U+FFFD. */
+function decodeDetail(text: string): string {
+  return text.replace(/(%[0-9A-Fa-f]{2})+/g, (run) =>
+    new TextDecoder().decode(Uint8Array.from(run.match(/%../g)!, (h) => parseInt(h.slice(1), 16))),
+  );
+}
+
+/** Maps an aborted fetch to the gRPC status: CANCELLED, or DEADLINE_EXCEEDED for a timeout. */
+function callError(e: unknown): unknown {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === "AbortError") return new GrpcError(1, "the call was cancelled");
+  if (name === "TimeoutError") return new GrpcError(4, "the call deadline was exceeded");
+  return e;
+}
+
+/** grpc-timeout allows 8 digits: milliseconds up to 99,999,999, seconds beyond. */
+function timeoutHeader(ms: number): string {
+  return ms < 1e8 ? `${Math.ceil(ms)}m` : `${Math.ceil(ms / 1000)}S`;
+}
+
 async function* frames(res: Response): AsyncGenerator<[boolean, Uint8Array]> {
   const reader = res.body?.getReader();
   if (!reader) return;
@@ -294,7 +358,7 @@ export class BaseClient {
   constructor(protected readonly options: ClientOptions = {}) {}
 
   /** @internal Sends one request message and resolves with the single response message. */
-  async unary<Res>(path: string, req: MessageSchema, res: MessageSchema, request: object, init?: RequestInit): Promise<Res> {
+  async unary<Res>(path: string, req: MessageSchema, res: MessageSchema, request: object, init?: CallInit): Promise<Res> {
     let out: Res | undefined;
     for await (const m of this.stream<Res>(path, req, res, request, init)) out = m;
     if (out === undefined) throw new GrpcError(13, "the server sent no response message");
@@ -302,15 +366,17 @@ export class BaseClient {
   }
 
   /** @internal Sends one request message and yields every response message. Throws GrpcError on a non-OK status. */
-  async *stream<Res>(path: string, req: MessageSchema, res: MessageSchema, request: object, init?: RequestInit): AsyncGenerator<Res> {
+  async *stream<Res>(path: string, req: MessageSchema, res: MessageSchema, request: object, init?: CallInit): AsyncGenerator<Res> {
+    const { timeout, onHeaders, onTrailers, ...rest } = init ?? {};
     const headers = new Headers();
     const defaults = typeof this.options.headers === "function" ? await this.options.headers() : this.options.headers;
-    for (const source of [defaults, init?.headers]) {
+    for (const source of [defaults, rest.headers]) {
       new Headers((source ?? {}) as HeadersInit).forEach((value, name) => headers.set(name, value));
     }
     headers.set("content-type", "application/grpc-web+proto");
     headers.set("accept", "application/grpc-web+proto");
     headers.set("x-grpc-web", "1");
+    if (timeout !== undefined) headers.set("grpc-timeout", timeoutHeader(timeout));
 
     const message = encode(req, request);
     const body = new Uint8Array(5 + message.length);
@@ -318,25 +384,35 @@ export class BaseClient {
     body.set(message, 5);
 
     const base = (this.options.baseUrl ?? "").replace(/\/+$/, ""); // empty: same origin as the page
-    const response = await (this.options.fetch ?? fetch)(base + path, { ...init, method: "POST", headers, body });
-    let status = response.headers.get("grpc-status");
-    let detail = response.headers.get("grpc-message");
-    if (!response.ok) {
-      throw new GrpcError(status ? Number(status) : (HTTP_TO_GRPC[response.status] ?? 2), response.statusText || `HTTP ${response.status}`);
-    }
-    for await (const [trailer, data] of frames(response)) {
-      if (!trailer) {
-        yield decode<Res>(res, data);
-        continue;
+    const trailers = new Headers();
+    try {
+      const response = await (this.options.fetch ?? fetch)(base + path, { ...rest, method: "POST", headers, body });
+      onHeaders?.(response.headers);
+      if (!response.ok) {
+        const httpStatus = response.headers.get("grpc-status");
+        throw new GrpcError(httpStatus ? Number(httpStatus) : (HTTP_TO_GRPC[response.status] ?? 2), response.statusText || `HTTP ${response.status}`);
       }
-      const t = new Headers();
-      for (const line of new TextDecoder().decode(data).split("\r\n")) {
-        const i = line.indexOf(":");
-        if (i > 0) t.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      let status = response.headers.get("grpc-status");
+      let detail = response.headers.get("grpc-message");
+      for await (const [trailer, data] of frames(response)) {
+        if (!trailer) {
+          yield decode<Res>(res, data);
+          continue;
+        }
+        for (const line of new TextDecoder().decode(data).split("\r\n")) {
+          const i = line.indexOf(":");
+          if (i > 0) trailers.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+        }
+        status = trailers.get("grpc-status") ?? status;
+        detail = trailers.get("grpc-message") ?? detail;
       }
-      status = t.get("grpc-status") ?? status;
-      detail = t.get("grpc-message") ?? detail;
+      onTrailers?.(trailers);
+      if (status !== "0") {
+        const details = trailers.get("grpc-status-details-bin") ?? response.headers.get("grpc-status-details-bin");
+        throw new GrpcError(status === null ? 2 : Number(status), decodeDetail(detail ?? ""), violationsOf(details));
+      }
+    } catch (e) {
+      throw callError(e);
     }
-    if (status !== "0") throw new GrpcError(status === null ? 2 : Number(status), decodeURIComponent(detail ?? ""));
   }
 }

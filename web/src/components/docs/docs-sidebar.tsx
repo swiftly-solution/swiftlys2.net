@@ -80,7 +80,7 @@ export function DocsSidebar({ items }: { items: DocsNavItem[] }) {
     }, [pathname]);
 
     return (
-        <nav className="space-y-3 lg:sticky lg:top-20 lg:h-fit">
+        <nav className="space-y-3 lg:sticky lg:top-20 lg:flex lg:h-fit lg:max-h-[calc(100vh-6rem)] lg:flex-col">
             <DocsSearch />
 
             <button
@@ -102,7 +102,7 @@ export function DocsSidebar({ items }: { items: DocsNavItem[] }) {
             <div
                 className={`space-y-1 rounded-2xl border border-white/10 bg-zinc-950/40 p-3 ${
                     mobileOpen ? "block" : "hidden"
-                } lg:block`}
+                } lg:block lg:min-h-0 lg:overflow-y-auto`}
             >
                 {items.map((item) => (
                     <NavNode key={item.slug} item={item} pathname={pathname} />
