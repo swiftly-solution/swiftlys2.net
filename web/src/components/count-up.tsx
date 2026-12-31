@@ -4,9 +4,13 @@ import { useEffect, useRef, useState } from "react";
 export function CountUp({
     value,
     duration = 900,
+    suffix = "",
+    format = false,
 }: {
     value: number;
     duration?: number;
+    suffix?: string;
+    format?: boolean;
 }) {
     const ref = useRef<HTMLSpanElement>(null);
     const [display, setDisplay] = useState(0);
@@ -40,5 +44,10 @@ export function CountUp({
         return () => observer.disconnect();
     }, [value, duration]);
 
-    return <span ref={ref}>{display}</span>;
+    return (
+        <span ref={ref} className="tabular-nums">
+            {format ? display.toLocaleString("en-US") : display}
+            {suffix}
+        </span>
+    );
 }

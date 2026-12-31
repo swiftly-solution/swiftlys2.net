@@ -15,8 +15,10 @@ import (
 const siteName = "SwiftlyS2"
 
 var titles = map[string]string{
-	"/features": "Features - " + siteName,
-	"/releases": "Releases - " + siteName,
+	"/features":    "Features - " + siteName,
+	"/releases":    "Releases - " + siteName,
+	"/rewind":      "2026 Rewind - " + siteName,
+	"/rewind/2026": "2026 Rewind - " + siteName,
 }
 
 func pageTitle(p string) string {

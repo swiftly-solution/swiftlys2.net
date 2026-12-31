@@ -12,6 +12,7 @@ const NAV = [
     { label: "api", href: "/api-docs/stable" },
     { label: "releases", href: "/releases" },
     { label: "features", href: "/features" },
+    { label: "rewind", href: "/rewind" },
     { label: "ai", href: "/ai" },
     { label: "devtools", href: "https://devtools.swiftlys2.net" },
 ];

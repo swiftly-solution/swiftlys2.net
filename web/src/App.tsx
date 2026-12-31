@@ -14,6 +14,8 @@ function titleOf(pathname: string): string {
     if (pathname === "/features") return "Features - SwiftlyS2";
     if (pathname === "/releases" || pathname.startsWith("/releases/"))
         return "Releases - SwiftlyS2";
+    if (pathname === "/rewind" || pathname === "/rewind/2026")
+        return "2026 Rewind - SwiftlyS2";
     return "SwiftlyS2";
 }
 
